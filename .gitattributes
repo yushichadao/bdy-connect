@@ -1,0 +1,9 @@
+# 原版逐字节副本，禁止任何换行/编码转换（app/dsh-client.js 与 upstream/**）。
+# 其余源码用默认行为即可；这里显式声明是为了保证"逐字节副本"的承诺不被 git 破坏。
+app/dsh-client.js -text
+upstream/** -text
+*.png binary
+*.jpg binary
+*.exe binary
+*.dll binary
+*.node binary

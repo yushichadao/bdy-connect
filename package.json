@@ -1,0 +1,19 @@
+{
+  "name": "bdy-connect",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "WorkBuddy 连接面板：直接运行 dsh-connect-workbuddy 原版 client.js，并提供脱离 DSH 的本地 OpenAI 接口与真实 CLI 的 MCP 接入。",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yushichadao/bdy-connect.git"
+  },
+  "scripts": {
+    "start": "node bin/cli.mjs open",
+    "status": "node bin/cli.mjs status",
+    "stop": "node bin/cli.mjs stop"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

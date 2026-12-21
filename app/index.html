@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WorkBuddy 连接</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/vendor/react.js"></script>
+<script src="/vendor/react-dom.js"></script>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"><span></span><span></span></div>
+      <div class="brand-text"><strong>WorkBuddy 连接</strong></div>
+    </div>
+    <nav class="nav" id="nav">
+      <button class="nav-item active" data-view="settings"><span class="nav-ico ico-settings" aria-hidden="true"></span>原版设置</button>
+      <button class="nav-item" data-view="composer"><span class="nav-ico ico-composer" aria-hidden="true"></span>会话入口</button>
+      <button class="nav-item" data-view="routes"><span class="nav-ico ico-routes" aria-hidden="true"></span>接入路线</button>
+    </nav>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1 id="view-title">WorkBuddy 连接</h1>
+      </div>
+    </header>
+
+    <div class="content">
+      <section class="view active" data-view="settings">
+        <div class="card original-shell"><div id="dsh-original-root"></div></div>
+      </section>
+
+      <section class="view" data-view="composer">
+        <div class="panel">
+          <div class="panel-head"><h2>会话入口</h2></div>
+          <div class="panel-body">
+            <div class="composer-mock">
+              <div class="composer-input">
+                <div class="composer-input-row">
+                  <span class="composer-ph">给 WorkBuddy 消息…</span>
+                  <div class="composer-input-right" id="dsh-slot-input-right"></div>
+                </div>
+                <div class="composer-toolbar">
+                  <div class="composer-model-picker">
+                    <div id="dsh-model-picker"></div>
+                    <span class="model-label-slot" id="dsh-slot-model-label"></span>
+                  </div>
+                  <div class="composer-dock" id="dsh-slot-dock"></div>
+                </div>
+              </div>
+              <div class="composer-region-switch">
+                <button class="btn btn-quiet region-btn active" data-provider="workbuddy">国内版 workbuddy</button>
+                <button class="btn btn-quiet region-btn" data-provider="workbuddy-global">国际版 workbuddy-global</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" data-view="routes">
+        <div class="panel">
+          <div class="panel-head"><h2>接入路线</h2></div>
+          <div class="panel-body">
+            <div class="route-card">
+              <div class="route-head"><span class="route-num">1</span><div><h3>CLI 路线</h3></div></div>
+              <div class="route-body" id="route-cli"></div>
+            </div>
+            <div class="route-card">
+              <div class="route-head"><span class="route-num">2</span><div><h3>本地 OpenAI 接口</h3></div></div>
+              <div class="route-body" id="route-openai"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="dsh-toast" role="status" aria-live="polite"></div>
+<script src="/runtime.js"></script>
+<script src="/routes.js"></script>
+</body>
+</html>

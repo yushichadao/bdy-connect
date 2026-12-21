@@ -1,0 +1,9 @@
+.bdy-connect-server.json
+server.log
+node_modules/
+# 但 upstream 的原版依赖是从 DSH app.asar 提取的，不是 npm install 能还原的，
+# 随仓库一起发布，保证 clone 后原版 lib/index.js 能直接 import。
+!upstream/node_modules/
+!upstream/node_modules/**
+.bdy-connect-headers.log
+_cb_token_dump.js

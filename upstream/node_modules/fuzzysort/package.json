@@ -1,0 +1,29 @@
+{
+  "name": "fuzzysort",
+  "version": "4.0.2",
+  "author": "farzher",
+  "license": "MIT",
+  "description": "Fast SublimeText-like fuzzy search for JavaScript",
+  "homepage": "https://github.com/farzher/fuzzysort",
+  "files": [
+    "fuzzysort.js",
+    "fuzzysort.min.js",
+    "index.d.ts"
+  ],
+  "types": "index.d.ts",
+  "type": "module",
+  "main": "fuzzysort.js",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./fuzzysort.js"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/farzher/fuzzysort.git"
+  },
+  "devDependencies": {
+    "terser": "^5.49.2"
+  }
+}
