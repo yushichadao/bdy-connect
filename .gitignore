@@ -11,3 +11,4 @@ server.err.log
 _icon_*.png
 _probe_*.mjs
 .tmp-*
+releases/
