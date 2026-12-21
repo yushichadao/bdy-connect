@@ -15,11 +15,16 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
 // 虚拟化启动原版插件：原版 index.js 在 DSH 空桩上 apply，注册 17 个路由。
 // 所有状态/账号池/签到/探测逻辑都是原版代码，本服务只负责把 req/res 转交。
 // liveConfig 用真实 cordis.patch.yml 的配置子树，且保持同一引用（原版持有它）。
+// 原版 shim 实例由 upstream 的唯一钩子交出，/v1/* 全部反向代理到原版 shim。
+const originalShims = {};
+globalThis.__BDY_SHIM_HOOK = (region, shim) => { originalShims[region] = shim; };
 const liveConfig = {};
 // 启动时配置来源（self-created=独立自建；ok=DSH 已有），只记录一次，供 UI 显示。
 let bootConfigSource = null;
+// 原版持有的 liveConfig 快照基线。磁盘配置与它不一致时说明被外部（DSH / 命令行）
+// 改过，需原地同步回 liveConfig，否则面板会一直显示启动时的旧值。
+let lastPersisted = {};
 const originalBoot = (async () => {
-  let lastPersisted = {};
   try {
     const settings = await readSettings();
     bootConfigSource = settings.source;
@@ -41,6 +46,27 @@ const originalBoot = (async () => {
     .then((r) => { console.log(`[bdy-connect] 原版插件已加载：${r.routes.length} 个路由`); return r; })
     .catch((e) => { console.error('[bdy-connect] 原版插件加载失败，回退到内置路由:', e.message); return null; });
 })();
+
+/**
+ * 根治配置不同步：原版插件持有 liveConfig 引用，启动时读一次磁盘。
+ * 之后 DSH 设置页、命令行或其它进程改了 cordis.patch.yml，liveConfig 不会更新，
+ * 面板就会显示启动时的旧值（典型：账号池开关、自动签到）。
+ * 每次请求前对比磁盘配置与基线，有外部改动就原地合并进 liveConfig（保持引用），
+ * 并清掉 usage 短时缓存，让原版路由立刻按新配置返回。
+ */
+async function syncLiveConfigFromDisk() {
+  try {
+    const settings = await readSettings();
+    if (settings.source !== 'ok') return;
+    const disk = settings.config || {};
+    if (JSON.stringify(disk) === JSON.stringify(lastPersisted)) return;
+    for (const k of Object.keys(liveConfig)) if (!(k in disk)) delete liveConfig[k];
+    Object.assign(liveConfig, disk);
+    lastPersisted = JSON.parse(JSON.stringify(disk));
+    usageCache.clear();
+    console.log('[bdy-connect] 检测到外部配置变更，已同步到原版插件');
+  } catch (e) { /* 同步失败不影响本次请求 */ }
+}
 const APP_DIR = join(ROOT, 'app');
 const STATE_DIR = ROOT;
 
@@ -163,10 +189,11 @@ async function writeWorkbuddyModels() {
   });
   const added = [{
     // CB 的 settings-center 对自定义模型显示 `${name}:${strippedId}`（名字与 id 不同时）。
-    // 因此 id 也用「Workbuddy连接器」，让下拉里只出现这一个干净的名字，不再带 :hy4flash-free。
+    // 因此 id 也用 WorkbuddyConnector，让下拉里只出现这一个干净的名字，不再带 :hy4flash-free。
+    // 用纯 ASCII 名字，兼容不接受 Unicode 模型 id 的客户端。
     // 桥按配置里的 targetModelId 路由，忽略这里传来的 model id，所以改 id 不影响实际模型。
-    id: 'Workbuddy连接器',
-    name: 'Workbuddy连接器',
+    id: 'WorkbuddyConnector',
+    name: 'WorkbuddyConnector',
     vendor: 'WorkBuddy',
     url: CHAT_URL,
     apiKey: 'local',
@@ -227,6 +254,51 @@ function readBody(req) {
   });
 }
 
+/**
+ * 把 /v1/* 转交给原版 dsh-connect-workbuddy 的 loopback shim。
+ * 原版的账号池选号、失败分类、冷却、换号提示、凭据刷新等全部在 shim 内执行，
+ * 本函数只做 HTTP 反向代理 + 唯一出口的模型名映射，不重复实现任何业务规则。
+ * models.json 的 id/name 固定为 WorkbuddyConnector，原版不认这个名字，
+ * 转发前按会话入口选定的 targetModelId 替换，保持对外只有一个出口。
+ */
+async function proxyToOriginalShim(req, res, path, body) {
+  await originalBoot;
+  const shim = originalShims.cn;
+  if (!shim) return send(res, 503, { error: { message: '原版 shim 未就绪', type: 'server_error' } });
+  try { await shim.ready; }
+  catch (e) { return send(res, 503, { error: { message: String(e?.message || e), type: 'server_error' } }); }
+  let forwarded = body;
+  if (body && typeof body === 'object') {
+    const settings = await readSettings();
+    const outletId = settings.config?.regions?.cn?.pool?.targetModelId;
+    if (outletId) forwarded = { ...body, model: outletId };
+  }
+  let upstream;
+  try {
+    upstream = await fetch(`${shim.baseUrl()}${path}`, {
+      method: req.method,
+      headers: {
+        Authorization: `Bearer ${shim.token()}`,
+        'Content-Type': 'application/json',
+        Accept: req.headers.accept || 'text/event-stream, application/json, */*',
+      },
+      body: forwarded === undefined ? undefined : JSON.stringify(forwarded),
+    });
+  } catch (e) {
+    return send(res, 502, { error: { message: String(e?.message || e), type: 'server_error' } });
+  }
+  const headers = {};
+  for (const [key, value] of upstream.headers) {
+    if (['content-length', 'transfer-encoding', 'connection'].includes(key)) continue;
+    headers[key] = value;
+  }
+  headers['access-control-allow-origin'] = '*';
+  res.writeHead(upstream.status, headers);
+  if (!upstream.body) return res.end();
+  for await (const chunk of upstream.body) res.write(chunk);
+  return res.end();
+}
+
 async function handle(req, res) {
   const url = new URL(req.url, 'http://127.0.0.1');
   const pathname = url.pathname;
@@ -240,6 +312,9 @@ async function handle(req, res) {
   )) {
     return serveStatic(res, pathname);
   }
+
+  // 任一 API / 插件路由前先对齐磁盘配置，根治面板显示与 cordis.patch.yml 不一致。
+  if (pathname !== '/api/ping') await syncLiveConfigFromDisk();
 
   if (req.method === 'GET' && pathname === '/api/settings') {
     return send(res, 200, await readSettings());
@@ -350,18 +425,28 @@ async function handle(req, res) {
     return send(res, 200, { ok: true, at: Date.now() });
   }
 
-  // ===== 自建 OpenAI 兼容桥（脱离 DSH，供 CB 的 Workbuddy连接器 使用）=====
+  // ===== 自建 OpenAI 兼容桥（脱离 DSH，供 CB 的 WorkbuddyConnector 使用）=====
+  // 浏览器里的 OpenAI 兼容客户端会先发 CORS 预检，桥不校验 key，直接放行本机来源。
+  if (req.method === 'OPTIONS' && /^\/(v1\/(models|chat\/completions)|healthz)\/?$/.test(pathname)) {
+    res.writeHead(204, {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': req.headers['access-control-request-headers'] || 'authorization, content-type',
+      'access-control-max-age': '86400',
+    });
+    return res.end();
+  }
   if (req.method === 'GET' && (pathname === '/healthz' || pathname === '/healthz/')) {
     return send(res, 200, await openaiBridge.health());
   }
   if (req.method === 'GET' && (pathname === '/v1/models' || pathname === '/v1/models/')) {
-    return send(res, 200, await openaiBridge.models());
+    return proxyToOriginalShim(req, res, pathname);
   }
   if (req.method === 'POST' && (pathname === '/v1/chat/completions' || pathname === '/v1/chat/completions/')) {
     let body;
     try { body = await readBody(req); }
     catch (e) { return send(res, 400, { error: { message: String(e.message || e), type: 'invalid_request_error' } }); }
-    return openaiBridge.chat(req, res, body);
+    return proxyToOriginalShim(req, res, pathname, body);
   }
 
   // ===== DSH 独立动作：直接调 WorkBuddy 官方 API，不依赖 DSH 进程 =====

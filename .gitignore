@@ -7,3 +7,7 @@ node_modules/
 !upstream/node_modules/**
 .bdy-connect-headers.log
 _cb_token_dump.js
+server.err.log
+_icon_*.png
+_probe_*.mjs
+.tmp-*

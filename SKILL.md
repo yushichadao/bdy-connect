@@ -35,7 +35,7 @@ node "$SKILL_DIR/bin/cli.mjs" open
 
 ## 持久运行（开机自启，免手动打开）
 
-服务以 `127.0.0.1:4179` 常驻，CB 的 `Workbuddy连接器` 出口依赖它活着。已配置登录自启（仿 DSH/Ollama 常驻方式，不写注册表、无需管理员）：
+服务以 `127.0.0.1:4179` 常驻，CB 的 `WorkbuddyConnector` 出口依赖它活着。已配置登录自启（仿 DSH/Ollama 常驻方式，不写注册表、无需管理员）：
 
 - `bin/start-hidden.vbs`：隐藏窗口启动器，**统一走 `cli.mjs open`**（不是直接跑 `server.mjs`）——这样状态文件 `.bdy-connect-server.json` 会被正确写入、`stop/status` 能管理该进程、日志追加到 `server.log`、且与手动启动共用幂等检测，避免双进程冲突。找 node 用 `Scripting.FileSystemObject.FileExists`（`WScript.Shell.FileExists` 不存在）。
 - 已复制到 `C:\Users\yushi\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\bdy-connect.vbs`，每次登录自动后台启动。改了 `bin/start-hidden.vbs` 后要重新复制过去覆盖。
@@ -87,14 +87,14 @@ node "$SKILL_DIR/bin/cli.mjs" open
 
 - 配置读写、账号切换（自动/手动）、模型目录、诊断——全走本地文件与 WorkBuddy API，DSH 不开也能用。
 - 无配置/无凭据时：`/api/all` 返回 `source=missing`，动作接口返回空/`ok:false`，页面正常渲染不崩。
-- **本地 OpenAI 接口（CB 的 Workbuddy连接器）也脱离 DSH**：桥由本服务自己提供（`lib/openai-bridge.mjs`，`http://127.0.0.1:<port>/v1`，默认 4179），直接把请求转成 WorkBuddy 官方 `/v2/chat/completions`，凭据从 `~/.dsh/workbuddy-vault` 读。DSH 关掉不影响。`models.json` 出口 URL 写的是本桥地址（4179），不是旧 DSH 桥 8890。
+- **本地 OpenAI 接口（CB 的 WorkbuddyConnector）也脱离 DSH**：桥由本服务自己提供（`lib/openai-bridge.mjs`，`http://127.0.0.1:<port>/v1`，默认 4179），直接把请求转成 WorkBuddy 官方 `/v2/chat/completions`，凭据从 `~/.dsh/workbuddy-vault` 读。DSH 关掉不影响。`models.json` 出口 URL 写的是本桥地址（4179），不是旧 DSH 桥 8890。
 - **CLI 路线不依赖 DSH**：`codebuddy_ask` 工具由 `bin/mcp.mjs`（MCP server）提供，真正 spawn 本机 CLI，重启 WorkBuddy Code 后生效；无 DSH 也能用。仅原版斜杠指令 `/codebuddy` 仍在 DSH 内可用（本方案只搬工具）。两条路线都不要求 DSH 常开。
 
 ## 两条接入路线
 
 1. **CLI 路线（真实 CLI + MCP，不依赖 DSH）**：`bin/mcp.mjs` 是 `codebuddy_ask` 的 MCP stdio server，**忠实复刻原版 `upstream/lib/index.js` 的 cli-bridge 逻辑**——参数校验（permission_mode/effort/message）、工作目录阶梯（显式绝对 / 配置 workingDir / allow_unattended 临时目录 / 拒绝）、`cliBridge.allowedDirs` 边界、原版 TurnGate 限流、vault 凭据按 regionOrder 故障转移（**唯一刻意偏离原版**：原版 `looksLikeAuthFailure` 只认 401，本方案扩展为 401 + 429/频率限制也换号——429 是账号级限流，本机多账号换号可绕过；仍只看 errors/subtype 不纳入回复文本，全部命中则返回最后一个账号错误）、spawn 真实 CLI（`node <bin/codebuddy> -p --input-format stream-json --output-format stream-json --verbose --max-turns N --permission-mode ...`）、stream-json 帧驱动（control_request 一律拒绝、ExitPlanMode 用 interrupt、assistant 文本/tool_use 计数、result 帧结算）、输出截断与 render 文案。外层只把「宿主 tools 服务」换成 MCP `tools/call`。注册在 `~/.codebuddy/mcp.json`（server 名 `codebuddy-ask`），**重启 WorkBuddy Code 后工具生效**。CLI 已 `npm install -g @tencent-ai/codebuddy-code`（v2.191.3），`cliBridge.enabled=true`、`binary` 指向包内 `bin/codebuddy` JS 入口（不是 `.cmd`）。`/api/routes` 的 `cli.cliInstalled` / `cli.mcpRegistered` 探测安装与注册；接入路线页三态显示（就绪 / 未注册 / 未装给安装+放弃指引）。不是假桥——真正 spawn 你装的 CLI。原版 `/codebuddy` 斜杠指令仍只在 DSH 内可用（本方案只搬 `codebuddy_ask` 工具）。
 2. **本地 OpenAI 接口（自建、无需 DSH）**：桥由本服务自身提供——`lib/openai-bridge.mjs` 在 `http://127.0.0.1:<port>/v1`（默认 4179）暴露 `GET /v1/models`、`POST /v1/chat/completions`、`GET /healthz`。它把 CB 请求转成 WorkBuddy 官方 `/v2/chat/completions`（凭据从 vault 读，按 `pool.memberAccountIds` 顺序对 429/403 做账号故障转移），SSE 透传；WorkBuddy 上游只支持 `stream:true`，CB 发 `stream:false` 时桥内聚合成非流式响应。**不再依赖 DSH 的 `@local/skydive-bridge`（8890）**；DSH 关掉照样可用。流式的 tool-call 做了防御性归一化：`function.name` 每个 tool index 只透传一次，后续 delta 只带 arguments——从根上杜绝 `BashBashBash...` 重复工具名错误（这是 DSH 桥 `ctx.llm.stream()` 转译层的 bug，上游原始 SSE 本身合规；本方案直接对上游，不改任何原版文件）。
-   **对外只留一个出口**：「会话入口」里选中的模型即出口，`POST /api/outlet-model {modelId}` 写回 `regions.cn.pool.targetModelId`（与原版账号池目标模型同一份状态，picker 点选即持久化）；「接入路线」页点按钮用 `outletModel()` 把这一个模型写进 `~/.codebuddy/models.json`（写前备份、只替换桥写入的条目——自建桥 4179 或旧 DSH 桥 8890，用户在 CB 自己的模型不动）。**CB 侧对外只有一个 API：写进 models.json 的 `name` 和 `id` 都固定为「Workbuddy连接器」——名字与 id 必须相同，否则 CB 的 settings-center 会显示成 `Workbuddy连接器:<id>`（如 `:hy4flash-free`）。桥实际用的出口模型由连接器配置（targetModelId）决定、不受 CB 传来的 `model` 影响，所以把 id 改成固定名不影响路由。** 用哪个真实模型由连接器在「会话入口」选定，这是插件内部的事，不在 CB 侧或面板上暴露。收藏链接 `http://127.0.0.1:4179/?v=single-outlet` 会直接打开接入路线页。目标模型未设时取目录首个（`/api/routes` 的 `openai.outlet.source` 标明 target/fallback/default）。桥回显给 CB 的 `model` 保持 CB 请求值（剥掉 `custom-local:` 前缀），避免客户端困惑。
+   **对外只留一个出口**：「会话入口」里选中的模型即出口，`POST /api/outlet-model {modelId}` 写回 `regions.cn.pool.targetModelId`（与原版账号池目标模型同一份状态，picker 点选即持久化）；「接入路线」页点按钮用 `outletModel()` 把这一个模型写进 `~/.codebuddy/models.json`（写前备份、只替换桥写入的条目——自建桥 4179 或旧 DSH 桥 8890，用户在 CB 自己的模型不动）。**CB 侧对外只有一个 API：写进 models.json 的 `name` 和 `id` 都固定为「WorkbuddyConnector」——名字与 id 必须相同，否则 CB 的 settings-center 会显示成 `WorkbuddyConnector:<id>`（如 `:hy4flash-free`）。桥实际用的出口模型由连接器配置（targetModelId）决定、不受 CB 传来的 `model` 影响，所以把 id 改成固定名不影响路由。** 用哪个真实模型由连接器在「会话入口」选定，这是插件内部的事，不在 CB 侧或面板上暴露。收藏链接 `http://127.0.0.1:4179/?v=single-outlet` 会直接打开接入路线页。目标模型未设时取目录首个（`/api/routes` 的 `openai.outlet.source` 标明 target/fallback/default）。桥回显给 CB 的 `model` 保持 CB 请求值（剥掉 `custom-local:` 前缀），避免客户端困惑。
 
 ## 保存与回滚
 

@@ -17271,6 +17271,8 @@ function apply(ctx, config) {
 			}),
 			rosterSeen
 		};
+		// bdy-connect: 仅暴露原版 shim 实例供本地桥反向代理，不影响原版行为。
+		globalThis.__BDY_SHIM_HOOK?.(region, stacks[region].shim);
 	}
 	const accountUsabilityProbe = createAccountUsabilityProbe({
 		store: (region) => stacks[region].store,

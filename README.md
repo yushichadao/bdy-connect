@@ -1,6 +1,8 @@
 # WorkBuddy 连接 · bdy-connect
 
-把本机登录的 WorkBuddy 模型接入 **WorkBuddy Code（CB）** 的本地面板与桥接层。面板**直接运行原版 `dsh-connect-workbuddy` 的 `client.js`**（不是重画 UI），所有设置卡片、账号池、签到、模型探测都是原版代码；外层额外提供两条脱离 DSH 的接入路线，让 CB 能用上这些模型。
+把本机已登录的多个 WorkBuddy 账号聚合成一个**多账号聚合池**，再变成一个本地 **OpenAI 兼容接口**（`http://127.0.0.1:4179/v1`）。任何支持自定义 OpenAI Base URL 的 AI 软件——桌面客户端、IDE 插件、CLI 脚本、SDK——都能直接接入；开启账号池并勾选成员后可自动换号，独立进程常驻、不依赖 DSH。
+
+面板**直接运行原版 `dsh-connect-workbuddy` 的 `client.js`**（不是重画 UI），所有设置卡片、账号池、签到、模型探测都是原版代码；外层是通用 OpenAI 桥，并附带 WorkBuddy Code 与 MCP 两种可选的「一步到位」集成。
 
 ## 与上游的关系（fork）
 
@@ -34,23 +36,43 @@ Windows 也可双击 `打开面板.bat` / `停止面板.bat`。
 - **会话入口**：原版注入输入框/状态栏的组件；在此点选的模型即为 CB 的唯一出口（`regions.cn.pool.targetModelId`）。
 - **接入路线**：查看 CLI 与本地 OpenAI 接口的状态，并把单一出口写入 CB。
 
-## 两条接入路线
+## 通用接入：任意 OpenAI 兼容客户端
 
-### 路线 1 · 本地 OpenAI 接口（默认可用，无需 DSH）
+（指任何支持 OpenAI 接口的软件，不是特指 OpenAI 自家软件。）
+
+面板启动后在 `http://127.0.0.1:4179` 同时提供面板页面与 OpenAI 兼容端点，任何支持自定义 OpenAI Base URL 的客户端都可以直接连上来：
+
+| 配置项 | 填写 |
+| --- | --- |
+| Base URL | `http://127.0.0.1:4179/v1` |
+| API Key | 任意非空占位即可，本机桥不校验（只接受回环 Host） |
+| Model | 从 `GET /v1/models` 选择；实际调用的模型以面板「会话入口」当前选定为准 |
+
+- 覆盖 `GET /v1/models` 与 `POST /v1/chat/completions`：流式 SSE、非流式聚合、tool-call 均支持；embeddings、图像、音频等其它 OpenAI 接口不在桥内。
+- 适用于任何支持自定义 OpenAI 接口的软件：桌面 AI 客户端（Chatbox、Cherry Studio、ChatWise、Open WebUI…）、IDE 与编程插件（Cline、Continue、Roo Code…）、CLI 与脚本（Aider、curl…）、SDK 与框架（openai-python、openai-node、LangChain…）。
+- 多账号聚合池：换号规则与原版 `dsh-connect-workbuddy` 一致。只有 `regions.cn.pool.enabled === true` 且 `memberAccountIds` 显式勾选了成员时才换号；池关闭或成员为空时，请求只走当前登录账号（`accounts.cn`），不会自动把 vault 里的账号拉进池（原版 schema：`empty means the pool covers nothing`）。开启后按成员顺序使用本机 vault 里的凭据，429 / 403 / 401 或网络异常自动切到下一个。
+- 模型是全局单值：所有客户端共用「会话入口」选定的同一个真实模型（请求体里的 `model` 仅原样回显，不参与选择）。
+- 只绑定 `127.0.0.1`，`Host` 不是本机回环的请求直接拒绝。
+
+## 内置接入：WorkBuddy Code 与 MCP（可选）
+
+通用接口是主体；如果正在用 WorkBuddy Code 或 MCP 客户端，面板提供下面两种少填配置的内置接入。
+
+### 路线 1 · WorkBuddy Code 单一出口（默认可用，无需 DSH）
 
 面板自身在 `127.0.0.1:4179` 提供 OpenAI 兼容端点：
 
 - `GET /healthz`、`GET /v1/models`、`POST /v1/chat/completions`
 
-它把请求转成 WorkBuddy 官方 `/v2/chat/completions`，凭据从本机 vault 读取，按账号池顺序对 429/403 自动换号；流式 SSE 透传，非流式在桥内聚合。上游只支持流式，桥对 tool-call 的 `function.name` 做防御性归一化（每个 index 只发一次），避免工具名被拼成重复串。
+它把请求转成 WorkBuddy 官方 `/v2/chat/completions`，凭据从本机 vault 读取；开启账号池并勾选成员后，按成员顺序对 429/403/401 自动换号；流式 SSE 透传，非流式在桥内聚合。上游只支持流式，桥对 tool-call 的 `function.name` 做防御性归一化（每个 index 只发一次），避免工具名被拼成重复串。
 
-**CB 侧只暴露一个出口**：`~/.codebuddy/models.json` 写入一条 `id = name = Workbuddy连接器`、`url = http://127.0.0.1:4179/v1/chat/completions` 的记录（在「接入路线」页点按钮写入，写前备份）。真实模型由「会话入口」选定，CB 侧不参与、不显示。
+**CB 侧只暴露一个出口**：`~/.codebuddy/models.json` 写入一条 `id = name = WorkbuddyConnector`、`url = http://127.0.0.1:4179/v1/chat/completions` 的记录（在「接入路线」页点按钮写入，写前备份）。真实模型由「会话入口」选定，CB 侧不参与、不显示。
 
 > 模型是全局单值：所有 CB 会话共用「会话入口」选定的那个模型。本项目不支持按会话切换不同模型（CB 自定义模型端点不透传会话标识）。
 
-### 路线 2 · CLI 路线（真实 CLI + MCP，无需 DSH）
+### 路线 2 · MCP 工具 `codebuddy_ask`（真实 CLI + MCP，无需 DSH）
 
-`bin/mcp.mjs` 是 `codebuddy_ask` 工具的 MCP stdio server，忠实复刻原版 `dsh-connect-workbuddy` 的 cli-bridge 逻辑：参数校验、工作目录边界、限流、凭据故障转移、stream-json 帧驱动、输出渲染。调用时真正 spawn 本机安装的 CodeBuddy CLI 跑一轮 agent，不是假桥。
+`bin/mcp.mjs` 是 `codebuddy_ask` 工具的 MCP stdio server，忠实复刻原版 `dsh-connect-workbuddy` 的 cli-bridge 逻辑：参数校验、工作目录边界、限流、凭据故障转移、stream-json 帧驱动、输出渲染。调用时真正 spawn 本机安装的 CodeBuddy CLI 跑一轮 agent，不是假桥。任何支持 MCP stdio 的客户端都可以注册它（WorkBuddy Code 是最常见的例子，命令 `node <项目目录>/bin/mcp.mjs`）。
 
 - 安装 CLI：`npm install -g @tencent-ai/codebuddy-code`（安装地址 https://www.codebuddy.cn/cli/）
 - 注册 MCP：`~/.codebuddy/mcp.json` 中加入 `codebuddy-ask` server，命令 `node <项目目录>/bin/mcp.mjs`
