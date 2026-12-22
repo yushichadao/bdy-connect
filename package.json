@@ -1,6 +1,6 @@
 {
   "name": "bdy-connect",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "description": "WorkBuddy 多账号聚合池：把本机 WorkBuddy 多账号聚合成池，变成本地 OpenAI 兼容接口给所有支持 OpenAI 接口的 AI 软件用；自动换号、无需反复登录、不依赖 DSH；内置 dsh-connect-workbuddy 原版面板与 MCP 工具。",
