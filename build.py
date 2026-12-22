@@ -435,7 +435,7 @@ TEMPLATE = r"""<!DOCTYPE html>
       <div class="hero-cta">
         <a class="btn btn-primary" href="http://127.0.0.1:4179/" target="_blank" rel="noopener"><img alt="" src="{{serverInk}}">打开本地面板</a>
         <a class="btn btn-ghost" href="https://github.com/yushichadao/bdy-connect" target="_blank" rel="noopener"><img alt="" src="{{github}}">GitHub 仓库</a>
-        <a class="btn btn-ghost" href="https://cub3d-editor.cn/bdy-context/downloads/bdy-connect-v0.2.1.tar.gz">下载 v0.2.1 包（62MB）</a>
+        <a class="btn btn-ghost" href="https://cub3d-editor.cn/bdy-context/downloads/bdy-connect-v0.2.2.tar.gz">下载 v0.2.2 包（62MB）</a>
       </div>
       <div class="hero-meta" aria-label="项目信息">
         <span>Windows</span><span>Node ≥ 18</span><span>OpenAI 兼容</span><span>仅监听 127.0.0.1</span>
