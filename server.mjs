@@ -273,15 +273,21 @@ async function proxyToOriginalShim(req, res, path, body) {
     const outletId = settings.config?.regions?.cn?.pool?.targetModelId;
     if (outletId) forwarded = { ...body, model: outletId };
   }
+  // 转发客户端所有请求头（含 x-session-affinity / x-session-id / x-client-request-id），
+  // 原版据此生成稳定会话 ID 做 prompt cache；仅覆盖鉴权头与本机代理必填头。
+  const reqHeaders = {};
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (value === undefined || ['authorization', 'host', 'content-length', 'connection'].includes(key)) continue;
+    reqHeaders[key] = value;
+  }
+  reqHeaders.authorization = `Bearer ${shim.token()}`;
+  reqHeaders['content-type'] = 'application/json';
+  if (!reqHeaders.accept) reqHeaders.accept = 'text/event-stream, application/json, */*';
   let upstream;
   try {
     upstream = await fetch(`${shim.baseUrl()}${path}`, {
       method: req.method,
-      headers: {
-        Authorization: `Bearer ${shim.token()}`,
-        'Content-Type': 'application/json',
-        Accept: req.headers.accept || 'text/event-stream, application/json, */*',
-      },
+      headers: reqHeaders,
       body: forwarded === undefined ? undefined : JSON.stringify(forwarded),
     });
   } catch (e) {
