@@ -18,6 +18,13 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
 // 原版 shim 实例由 upstream 的唯一钩子交出，/v1/* 全部反向代理到原版 shim。
 const originalShims = {};
 globalThis.__BDY_SHIM_HOOK = (region, shim) => { originalShims[region] = shim; };
+// prompt cache 必需的三项：DSH 主进程偶尔整块重写 cordis.patch.yml 会冲掉它们，
+// 导致渠道扰动恢复默认 failure（注入零宽空格）、缓存命中率跌回 0%。
+const CACHE_DEFAULTS = {
+  channelPerturbation: 'off',
+  stableConversationId: true,
+  sessionConversationId: false,
+};
 const liveConfig = {};
 // 启动时配置来源（self-created=独立自建；ok=DSH 已有），只记录一次，供 UI 显示。
 let bootConfigSource = null;
@@ -29,6 +36,9 @@ const originalBoot = (async () => {
     const settings = await readSettings();
     bootConfigSource = settings.source;
     Object.assign(liveConfig, settings.config || {});
+    // 挂载前强制保证 prompt cache 三项：channelPerturbation / stableConversationId
+    // 由原版在挂载时采样一次，若被 DSH 重写配置冲掉，这里兜底，避免缓存跌回 0%。
+    Object.assign(liveConfig, CACHE_DEFAULTS);
     lastPersisted = JSON.parse(JSON.stringify(liveConfig));
   } catch {}
   const persist = async (cfg) => {
@@ -59,6 +69,13 @@ async function syncLiveConfigFromDisk() {
     const settings = await readSettings();
     if (settings.source !== 'ok') return;
     const disk = settings.config || {};
+    // 每次对齐磁盘时补回被冲掉的缓存配置并落盘
+    const missingCache = Object.entries(CACHE_DEFAULTS).filter(([k, v]) => disk[k] !== v);
+    if (missingCache.length > 0) {
+      await writeSettings(Object.fromEntries(missingCache));
+      for (const [k, v] of missingCache) disk[k] = v;
+      console.log('[bdy-connect] 已自愈 prompt cache 配置：' + missingCache.map(([k]) => k).join(', '));
+    }
     if (JSON.stringify(disk) === JSON.stringify(lastPersisted)) return;
     for (const k of Object.keys(liveConfig)) if (!(k in disk)) delete liveConfig[k];
     Object.assign(liveConfig, disk);

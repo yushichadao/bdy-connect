@@ -1,6 +1,6 @@
 ---
 name: bdy-connect
-version: 0.2.3
+version: 0.2.4
 display_name: WorkBuddy 连接设置面板
 description: 直接运行 dsh-connect-workbuddy 原版 client.js 的设置面板（不是重画 UI），与原版共享同一份配置与状态，脱离 DSH 也能运行。动作类功能（账号检测/实时积分/签到/刷新倍率/模型测试）直接调 WorkBuddy 官方 API；背景主题由本面板自己的设计系统提供，与 DSH 主题设置解耦。另提供两条接入路线：CLI 路线（真实 CLI + MCP，重启 WorkBuddy Code 后生效，无需 DSH）与自建本地 OpenAI 接口（无需 DSH，面板自身在 4179 提供 /v1/chat/completions）。用户提到 bdy-connect、WorkBuddy 连接、连接设置面板、dsh-connect-workbuddy 设置、CLI 路线、暴露接口接入 WorkBuddy、配置 WorkBuddy 模型/账号池时使用。
 agent_created: true
