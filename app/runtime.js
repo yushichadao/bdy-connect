@@ -399,10 +399,10 @@
         if (btn.disabled) return;
         currentProvider = btn.dataset.provider;
         document.querySelectorAll('.region-btn').forEach((b) => b.classList.toggle('active', b === btn));
-        // 切换区域时重选该区域默认模型
+        // 切换区域时恢复该区域已保存的出口模型，只有未保存时才回退目录第一项
         const rc = (settingsConfig.regions || {})[currentProvider === 'workbuddy-global' ? 'global' : 'cn'] || {};
         const catalog = rc.lastCatalog || [];
-        currentModel = catalog[0] || null;
+        currentModel = catalog.find((m) => m.id === rc.pool?.targetModelId) || catalog[0] || null;
         renderSlots();
       });
     });
