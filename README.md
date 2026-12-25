@@ -28,7 +28,7 @@ node bin/cli.mjs stop     # 停止
 
 Windows 也可双击 `打开面板.bat` / `停止面板.bat`。
 
-**开机自启（可选）**：把 `bin/start-hidden.vbs` 复制到「启动」文件夹（`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\bdy-connect.vbs`），登录时静默后台启动。它走 `cli.mjs open`，幂等且可被 `stop/status` 管理。删除该文件即取消自启。
+**开机自启（可选）**：双击 `bin/setup-autostart.vbs`，它会在「启动」文件夹创建指向 `bin/start-hidden.vbs` 的快捷方式（不要直接复制 `.vbs`，复制会破坏相对路径推导）。登录时静默后台启动，走 `cli.mjs open`，幂等且可被 `stop/status` 管理；删除「启动」文件夹中的 `bdy-connect.lnk` 即取消自启。
 
 ## 面板三页
 

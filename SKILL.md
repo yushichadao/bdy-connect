@@ -37,10 +37,10 @@ node "$SKILL_DIR/bin/cli.mjs" open
 
 服务以 `127.0.0.1:4179` 常驻，CB 的 `WorkbuddyConnector` 出口依赖它活着。已配置登录自启（仿 DSH/Ollama 常驻方式，不写注册表、无需管理员）：
 
-- `bin/start-hidden.vbs`：隐藏窗口启动器，**统一走 `cli.mjs open`**（不是直接跑 `server.mjs`）——这样状态文件 `.bdy-connect-server.json` 会被正确写入、`stop/status` 能管理该进程、日志追加到 `server.log`、且与手动启动共用幂等检测，避免双进程冲突。找 node 用 `Scripting.FileSystemObject.FileExists`（`WScript.Shell.FileExists` 不存在）。
-- 已复制到 `C:\Users\yushi\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\bdy-connect.vbs`，每次登录自动后台启动。改了 `bin/start-hidden.vbs` 后要重新复制过去覆盖。
+- `bin/start-hidden.vbs`：隐藏窗口启动器，**统一走 `cli.mjs open`**（不是直接跑 `server.mjs`）——这样状态文件 `.bdy-connect-server.json` 会被正确写入、`stop/status` 能管理该进程、日志追加到 `server.log`、且与手动启动共用幂等检测，避免双进程冲突。路径相对脚本自身推导（`WScript.ScriptFullName` → 上一级为项目根），node 从项目内置/环境变量/`PATH` 查找，不含作者机器路径。找 node 用 `Scripting.FileSystemObject.FileExists`（`WScript.Shell.FileExists` 不存在）。
+- `bin/setup-autostart.vbs`：在「启动」文件夹创建指向 `bin/start-hidden.vbs` 的快捷方式 `bdy-connect.lnk`（`shell.SpecialFolders("Startup")`），**不要复制 `.vbs` 到启动文件夹**——复制会使相对路径失效。改了 `bin/start-hidden.vbs` 后快捷方式自动指向新文件，无需重装。
 - `cli.mjs open` 幂等：已在跑且端口能 ping 通就不重复启动。判定必须 `alive(pid) && ping(port)` 双条件——只看 pid 会被陈旧状态坑（进程早死但 pid 被复用/还在），误报"已在运行"导致端口空窗、CB 拿到 `ECONNREFUSED 502`。`cli.mjs stop` 发 SIGTERM 后**轮询等端口真正释放再返回**，否则紧接的 start 会抢端口失败（`server.mjs` 启动即 `process.exit(1)`），旧的在退、新的已死——这就是"老掉线"的根因。
-- 想取消自启：删除启动文件夹里的 `bdy-connect.vbs`。想临时停服：`node "$SKILL_DIR/bin/cli.mjs" stop`。
+- 想取消自启：删除启动文件夹里的 `bdy-connect.lnk`。想临时停服：`node "$SKILL_DIR/bin/cli.mjs" stop`。
 
 ## 架构（怎么在原版基础上改）
 
