@@ -254,13 +254,25 @@ async function serveStatic(res, pathname) {
   }
 }
 
+// 与原版 shim 的 REQUEST_BODY_LIMIT 对齐（64MB）；超限不掐断 socket，回 413。
+const REQUEST_BODY_LIMIT = 64 * 1024 * 1024;
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
-      if (size > 4 * 1024 * 1024) { reject(new Error('payload too large')); req.destroy(); return; }
+      if (size > REQUEST_BODY_LIMIT) {
+        const err = new Error(`request body too large (limit ${REQUEST_BODY_LIMIT} bytes)`);
+        err.code = 'PAYLOAD_TOO_LARGE';
+        chunks.length = 0;
+        req.removeAllListeners('data');
+        req.removeAllListeners('end');
+        req.pause();
+        reject(err);
+        return;
+      }
       chunks.push(c);
     });
     req.on('end', () => {
@@ -294,7 +306,7 @@ async function proxyToOriginalShim(req, res, path, body) {
   // 原版据此生成稳定会话 ID 做 prompt cache；仅覆盖鉴权头与本机代理必填头。
   const reqHeaders = {};
   for (const [key, value] of Object.entries(req.headers)) {
-    if (value === undefined || ['authorization', 'host', 'content-length', 'connection'].includes(key)) continue;
+    if (value === undefined || ['authorization', 'host', 'content-length', 'connection', 'expect', 'transfer-encoding'].includes(key)) continue;
     reqHeaders[key] = value;
   }
   reqHeaders.authorization = `Bearer ${shim.token()}`;
@@ -308,7 +320,8 @@ async function proxyToOriginalShim(req, res, path, body) {
       body: forwarded === undefined ? undefined : JSON.stringify(forwarded),
     });
   } catch (e) {
-    return send(res, 502, { error: { message: String(e?.message || e), type: 'server_error' } });
+    const cause = e?.cause?.message || e?.cause?.code;
+    return send(res, 502, { error: { message: String(e?.message || e) + (cause ? ` (${cause})` : ''), type: 'server_error' } });
   }
   const headers = {};
   for (const [key, value] of upstream.headers) {
@@ -468,7 +481,12 @@ async function handle(req, res) {
   if (req.method === 'POST' && (pathname === '/v1/chat/completions' || pathname === '/v1/chat/completions/')) {
     let body;
     try { body = await readBody(req); }
-    catch (e) { return send(res, 400, { error: { message: String(e.message || e), type: 'invalid_request_error' } }); }
+    catch (e) {
+      if (e?.code === 'PAYLOAD_TOO_LARGE') {
+        return send(res, 413, { error: { message: String(e.message || e), type: 'invalid_request_error', code: 'request_too_large' } });
+      }
+      return send(res, 400, { error: { message: String(e.message || e), type: 'invalid_request_error' } });
+    }
     return proxyToOriginalShim(req, res, pathname, body);
   }
 
