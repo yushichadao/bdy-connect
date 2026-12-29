@@ -51,7 +51,7 @@ async function stopStale(pid) {
     const out = execFileSync('powershell.exe', [
       '-NoProfile', '-Command',
       `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
-    ], { encoding: 'utf8' }).trim();
+    ], { encoding: 'utf8', windowsHide: true }).trim();
     if (/server\.mjs/.test(out) && /bdy-connect/.test(out.replace(/\\/g, '/'))) {
       process.kill(pid, 'SIGTERM');
     }
