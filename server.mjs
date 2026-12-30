@@ -18,6 +18,9 @@ const ROOT = dirname(fileURLToPath(import.meta.url));
 // 原版 shim 实例由 upstream 的唯一钩子交出，/v1/* 全部反向代理到原版 shim。
 const originalShims = {};
 globalThis.__BDY_SHIM_HOOK = (region, shim) => { originalShims[region] = shim; };
+// 原版在 apply 末尾交出积分快照刷新函数（见 upstream/lib/index.js 的 __BDY_POOL_REFRESH_HOOK）。
+let poolRefreshFn = null;
+globalThis.__BDY_POOL_REFRESH_HOOK = (fn) => { poolRefreshFn = fn; };
 // prompt cache 必需的三项：DSH 主进程偶尔整块重写 cordis.patch.yml 会冲掉它们，
 // 导致渠道扰动恢复默认 failure（注入零宽空格）、缓存命中率跌回 0%。
 const CACHE_DEFAULTS = {
@@ -26,6 +29,28 @@ const CACHE_DEFAULTS = {
   sessionConversationId: false,
 };
 const liveConfig = {};
+// 无头模式（浏览器面板未打开）时原版没人轮询 /usage，其 creditsSnapshot 超过 10 分钟即失效；
+// 失效后 localPoolMembers 不带 credits，creditFloorExclusion 返回 undefined（积分安全线形同关闭），
+// 排序退化为按令牌到期时间挑中同一个号，导致该号被继续扣到 0。这里在对话请求前后按需刷新快照：
+// 活跃期最多每 20 秒后台刷一次（不阻塞请求）；长时间空闲后的首个请求会等待一次刷新，确保安全线生效。
+const POOL_CREDIT_REFRESH_MS = 20_000;
+const POOL_CREDIT_BLOCK_MS = 5 * 60_000;
+let lastPoolCreditRefreshAt = 0;
+let poolCreditRefreshPromise = null;
+async function ensurePoolCreditsFresh() {
+  const fn = poolRefreshFn;
+  const pool = liveConfig?.regions?.cn?.pool;
+  if (typeof fn !== 'function' || pool?.enabled !== true) return;
+  const age = Date.now() - lastPoolCreditRefreshAt;
+  if (age < POOL_CREDIT_REFRESH_MS) return;
+  if (!poolCreditRefreshPromise) {
+    poolCreditRefreshPromise = Promise.resolve()
+      .then(() => fn('cn'))
+      .catch(() => {})
+      .finally(() => { lastPoolCreditRefreshAt = Date.now(); poolCreditRefreshPromise = null; });
+  }
+  if (age > POOL_CREDIT_BLOCK_MS) await poolCreditRefreshPromise;
+}
 // 启动时配置来源（self-created=独立自建；ok=DSH 已有），只记录一次，供 UI 显示。
 let bootConfigSource = null;
 // 原版持有的 liveConfig 快照基线。磁盘配置与它不一致时说明被外部（DSH / 命令行）
@@ -292,6 +317,9 @@ function readBody(req) {
  */
 async function proxyToOriginalShim(req, res, path, body) {
   await originalBoot;
+  if (req.method === 'POST' && path.startsWith('/v1/chat/completions')) {
+    try { await ensurePoolCreditsFresh(); } catch { /* 刷新失败不影响请求本身 */ }
+  }
   const shim = originalShims.cn;
   if (!shim) return send(res, 503, { error: { message: '原版 shim 未就绪', type: 'server_error' } });
   try { await shim.ready; }

@@ -8,7 +8,7 @@
 
 本项目是上游 [`dsh-connect-workbuddy`](https://github.com/dingminhua/dsh-connect-workbuddy)（作者 dingminhua / LaoDing，MIT）的 fork，发布地址 [`yushichadao/bdy-connect`](https://github.com/yushichadao/bdy-connect)：
 
-- `upstream/` 是上游代码的逐字节副本（原版 `client.js`、`lib/`、依赖与许可），**未改动原版逻辑**。
+- `upstream/` 基于上游代码（原版 `client.js`、`lib/`、依赖与许可），**仅含少量最小适配钩子/修复**（`lib/index.js` 中带 `bdy-connect:` 注释的钩子，以及账号池积分安全线与按模型区分限流探测的修复）；`client.js` 保持逐字节原样。
 - `app/dsh-client.js` == `upstream/lib/client.js`，运行时加载的就是这份原版客户端。
 - 本项目的适配层（面板外壳、虚拟宿主、OpenAI 桥、MCP）都在 `app/`、`lib/`、`bin/`、`server.mjs`，与原版代码分离。
 - 发布时请保留上游署名与 MIT 许可（`upstream/LICENSE`）；基于 fork 分支开发，改动只落在适配层。

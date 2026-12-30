@@ -12649,17 +12649,32 @@ function recoversAtOf(probe, excludedBy, fallbackMs = POOL_UNKNOWN_COOLDOWN_MS) 
 * explicit choice to spend above it, so the free-model exception (#368) no longer
 * applies by the user's own decision.
 */
+/**
+* bdy-connect: model-scoped probe outcomes (6004 rate limit, model-busy,
+* model-not-found) say nothing about the ACCOUNT on a different target model.
+* A probe measured against the free model must not exclude the same account
+* after the outlet switches to a paid model (the 6004 text itself says
+* "switch to another model to continue").
+*/
+const MODEL_SCOPED_PROBE_OUTCOMES = /* @__PURE__ */ new Set(["rate-limited", "model-busy", "not-found", "model-not-found"]);
+function probeForTargetModel(probe, targetModelId) {
+	if (probe === void 0) return void 0;
+	if (probe.modelId === void 0 || probe.modelId === "" || targetModelId === void 0 || targetModelId === "") return probe;
+	if (probe.modelId === targetModelId) return probe;
+	return MODEL_SCOPED_PROBE_OUTCOMES.has(probe.outcome) ? void 0 : probe;
+}
 function creditFloorExclusion(member, creditFloor) {
 	if (creditFloor <= 0) return void 0;
 	if (member.credits === void 0) return void 0;
 	return member.credits.total < creditFloor ? "below-credit-floor" : void 0;
 }
-function rankPool(members, nowMs, orderAccountIds, incumbentAccountId, creditFloor = 0) {
+function rankPool(members, nowMs, orderAccountIds, incumbentAccountId, creditFloor = 0, targetModelId = void 0) {
 	const order = /* @__PURE__ */ new Map();
 	for (const [index, id] of (orderAccountIds ?? []).entries()) if (!order.has(id)) order.set(id, index);
 	const automatic = !members.some((member) => order.has(member.account.id));
 	const rows = members.map((member) => {
-		const excludedBy = exclusionOf(member.probe, nowMs) ?? creditFloorExclusion(member, creditFloor);
+		const probe = probeForTargetModel(member.probe, targetModelId);
+		const excludedBy = exclusionOf(probe, nowMs) ?? creditFloorExclusion(member, creditFloor);
 		let atRiskAmount = member.credits?.expiringSoon ?? 0;
 		let firstDeadline = atRiskAmount > 0 ? member.credits?.nearestExpiryMs ?? Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY;
 		if (automatic && excludedBy === void 0) {
@@ -12678,7 +12693,7 @@ function rankPool(members, nowMs, orderAccountIds, incumbentAccountId, creditFlo
 			_expiring: firstDeadline,
 			_incumbent: incumbentAccountId !== void 0 && member.account.id === incumbentAccountId,
 			_tokenExpiresAtMs: member.tokenExpiresAtMs ?? 0,
-			_recoversAt: excludedBy === void 0 ? Number.POSITIVE_INFINITY : recoversAtOf(member.probe, excludedBy)
+			_recoversAt: excludedBy === void 0 ? Number.POSITIVE_INFINITY : recoversAtOf(probe, excludedBy)
 		};
 	});
 	rows.sort((left, right) => {
@@ -15510,9 +15525,9 @@ async function workBuddyWebPool(deps, region, fast = false) {
 	if (members === void 0) return void 0;
 	const nowMs = Date.now();
 	const currentAccountId = await pool.currentAccountId?.(region);
-	const ranked = rankPool(members, nowMs, preferences.orderAccountIds, currentAccountId, preferences.creditFloor ?? 0);
 	const catalog = pool.catalog?.(region) ?? [];
 	const target = resolveProbeModel(catalog, preferences.targetModelId, pool.observedModel?.(region));
+	const ranked = rankPool(members, nowMs, preferences.orderAccountIds, currentAccountId, preferences.creditFloor ?? 0, target.modelId);
 	const byId = new Map(members.map((member) => [member.account.id, member]));
 	const rankedIds = new Set(ranked.map((row) => row.account.id));
 	const others = await pool.otherAccounts?.(region) ?? [];
@@ -19037,7 +19052,7 @@ function apply(ctx, config) {
 		if (!poolPreferencesOf(current(), region).enabled) return void 0;
 		const tried = new Set(triedAccountIds);
 		const prefs = poolPreferencesOf(current(), region);
-		for (const row of rankPool(await localPoolMembers(region), Date.now(), prefs.orderAccountIds, void 0, prefs.creditFloor)) {
+		for (const row of rankPool(await localPoolMembers(region), Date.now(), prefs.orderAccountIds, void 0, prefs.creditFloor, regionTargetModel(region))) {
 			if (row.excludedBy !== void 0) continue;
 			if (tried.has(row.account.id)) continue;
 			const credential = await stacks[region].store.credentialForUse(row.account.id);
@@ -19067,9 +19082,10 @@ function apply(ctx, config) {
 		if (members.length === 0) return void 0;
 		const nowMs = Date.now();
 		const creditFloor = poolPreferencesOf(current(), region).creditFloor;
+		const targetModelId = regionTargetModel(region);
 		const excluded = members.map((member) => ({
 			id: member.account.id,
-			excludedBy: exclusionOf(member.probe, nowMs) ?? creditFloorExclusion(member, creditFloor)
+			excludedBy: exclusionOf(probeForTargetModel(member.probe, targetModelId), nowMs) ?? creditFloorExclusion(member, creditFloor)
 		})).filter((entry) => entry.excludedBy !== void 0);
 		if (excluded.length === 0) return "池中其余账号本次请求都已尝试过";
 		const counts = /* @__PURE__ */ new Map();
@@ -19287,7 +19303,7 @@ function apply(ctx, config) {
 		}
 		const incumbent = store.rotatedAccount();
 		const prefs = poolPreferencesOf(current(), region);
-		const winner = rankPool(await localPoolMembers(region), Date.now(), prefs.orderAccountIds, incumbent, prefs.creditFloor).find((row) => row.excludedBy === void 0);
+		const winner = rankPool(await localPoolMembers(region), Date.now(), prefs.orderAccountIds, incumbent, prefs.creditFloor, regionTargetModel(region)).find((row) => row.excludedBy === void 0);
 		store.setRotatedAccount(winner?.account.id);
 	};
 	/**
@@ -19307,7 +19323,7 @@ function apply(ctx, config) {
 		if (credential === void 0) return false;
 		const servingId = workbuddyAccountId(credential);
 		const prefs = poolPreferencesOf(current(), region);
-		const row = rankPool(await localPoolMembers(region), Date.now(), prefs.orderAccountIds, void 0, prefs.creditFloor).find((candidate) => candidate.account.id === servingId);
+		const row = rankPool(await localPoolMembers(region), Date.now(), prefs.orderAccountIds, void 0, prefs.creditFloor, regionTargetModel(region)).find((candidate) => candidate.account.id === servingId);
 		return row !== void 0 && row.excludedBy !== void 0;
 	};
 	/**
@@ -19366,6 +19382,8 @@ function apply(ctx, config) {
 	* Undefined mirrors the route's 409 states.
 	*/
 	const regionTargetModel = (region) => resolveProbeModel(displayModels(current(), region), poolPreferencesOf(current(), region).targetModelId, observedModelFor(region)).modelId;
+	// bdy-connect: 暴露积分快照刷新入口，供本地桥在无头模式（面板未打开）刷新余额，让积分安全线生效。
+	globalThis.__BDY_POOL_REFRESH_HOOK?.((region) => poolMembersOf(region));
 	/** One region's pool preferences, with the schema's defaults applied. */
 	/**
 	* WHERE this region's credit readout sits (issue #62).
